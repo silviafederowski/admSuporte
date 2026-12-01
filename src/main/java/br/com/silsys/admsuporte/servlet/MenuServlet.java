@@ -2,6 +2,7 @@ package br.com.silsys.admsuporte.servlet;
 
 import br.com.silsys.admsuporte.dao.AutorizacaoMenuDao;
 import br.com.silsys.admsuporte.dao.ChecklistPortariaDao;
+import br.com.silsys.admsuporte.dao.ChecklistSalaoDao;
 import br.com.silsys.admsuporte.dao.UserDao;
 import br.com.silsys.admsuporte.util.ErrorMessages;
 import java.io.IOException;
@@ -27,6 +28,7 @@ public class MenuServlet extends HttpServlet {
     private final AutorizacaoMenuDao autorizacaoMenuDao = new AutorizacaoMenuDao();
     private final ChecklistPortariaDao checklistDao = new ChecklistPortariaDao();
     private final UserDao userDao = new UserDao();
+    private final ChecklistSalaoDao checklistSalaoDao = new ChecklistSalaoDao();
 
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response)
@@ -57,6 +59,15 @@ public class MenuServlet extends HttpServlet {
                 telasPermitidas = new HashSet<>(telasPermitidas);
                 telasPermitidas.remove(TELA_CHECKLIST);
             }
+        }
+        // Checklist salao de festas: fixo no codigo (nao usa autorizacoes_menu), ver ChecklistSalaoServlet.podeAcessar.
+        try {
+            if (ChecklistSalaoServlet.podeAcessar(request, userDao, checklistSalaoDao)) {
+                telasPermitidas = new HashSet<>(telasPermitidas);
+                telasPermitidas.add(ChecklistSalaoServlet.TELA_CODIGO);
+            }
+        } catch (SQLException e) {
+            ErrorMessages.logErro(LOGGER, "menu", "Verificar acesso ao checklist do salão de festas", e);
         }
         request.setAttribute("telasPermitidas", telasPermitidas);
 

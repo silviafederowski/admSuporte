@@ -991,6 +991,125 @@ tr.selected-row:hover {
     background: rgba(22, 163, 74, 0.10);
 }
 
+/* Validacao: encomenda recontada diferente do checklist (vale tambem sobre o verde de "com encomenda"). */
+.checklist-quantidades input.valor-divergente,
+.checklist-estoque-grade input.valor-divergente,
+.checklist-estoque-grade label.com-encomenda input.valor-divergente {
+    color: var(--error);
+    border: 2px solid var(--error);
+    background: rgba(220, 38, 38, 0.10);
+    font-weight: 700;
+}
+
+.msg-divergencia {
+    margin-top: 8px;
+    font-size: 13px;
+}
+
+/* Validacao: icone de checagem ao lado do item (a caixa fica escondida; o icone mostra o estado). */
+.val-icone {
+    display: inline-flex;
+    align-items: center;
+    margin: 0 6px 0 0;
+    cursor: pointer;
+    vertical-align: middle;
+}
+
+.val-icone input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+}
+
+/* Botao redondo: contorno com check apagado = a validar; verde = concorda; vermelho com X = discordou. */
+.val-icone span {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: 2px solid var(--primary);
+    border-radius: 50%;
+    background: var(--surface);
+    color: var(--primary);
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.val-icone span::before {
+    content: "\2714";
+    opacity: 0.35;
+}
+
+.val-icone:hover span {
+    background: rgba(37, 99, 235, 0.10);
+}
+
+.val-icone input:checked + span {
+    background: var(--success);
+    border-color: var(--success);
+    color: #fff;
+}
+
+.val-icone input:checked + span::before {
+    opacity: 1;
+}
+
+.val-icone.val-recusado span {
+    background: var(--error);
+    border-color: var(--error);
+    color: #fff;
+}
+
+.val-icone.val-recusado span::before {
+    content: "\2716";
+    opacity: 1;
+}
+
+/* Checklist validado: numero da validacao ao lado do campo que divergiu (unidade, app e total). */
+.valor-validacao,
+.checklist-estoque-grade label span.valor-validacao {
+    min-width: 0;
+    color: var(--error);
+    font-weight: 700;
+    font-size: 14px;
+    white-space: nowrap;
+}
+
+/* Validacao das encomendas: grade mais larga para caber o ✔ de cada unidade, e ✔ menor. */
+.checklist-estoque-grade.validando {
+    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+}
+
+.val-icone.unidade-conf {
+    margin: 0 0 0 2px;
+    min-width: 0;
+}
+
+/* Mais especifico que o verde de "com encomenda", para o ✔ continuar visivel. */
+.checklist-estoque-grade label .val-icone.unidade-conf span {
+    width: 22px;
+    height: 22px;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--primary);
+}
+
+.checklist-estoque-grade label .val-icone.unidade-conf input:checked + span {
+    color: #fff;
+}
+
+.val-icone input:disabled + span {
+    cursor: default;
+}
+
+.val-icone input:focus-visible + span {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
 .agenda-pdf-dialog {
     border: none;
     border-radius: 12px;
@@ -1132,12 +1251,6 @@ tr.selected-row:hover {
 
 .logs-dialog::backdrop {
     background: rgba(0, 0, 0, 0.35);
-}
-
-/* Linha em que a lista se posiciona ao abrir (ex.: agenda na data de hoje), destacada por alguns segundos. */
-.data-table tr.linha-destaque td {
-    background: rgba(37, 99, 235, 0.12);
-    transition: background 0.6s;
 }
 
 /* Lista da agenda: ponto focal em coluna estreita, quebrando em qualquer parte, no maximo duas linhas. */
@@ -1512,4 +1625,110 @@ a.pendencia-cabecalho:hover {
 .filtro-form .field {
     margin: 0;
     min-width: 180px;
+}
+
+/* Checklist do salao de festas: blocos Antes e Depois lado a lado, cada um com o cabecalho e os itens. */
+.checklist-colunas.checklist-salao {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+@media (max-width: 900px) {
+    .checklist-colunas.checklist-salao {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Cabecalho de cada bloco: titulo de cada campo acima dele. */
+.checklist-salao-topo {
+    display: grid;
+    grid-template-columns: 140px 95px minmax(100px, 1fr) minmax(150px, 2fr) 100px;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+@media (max-width: 600px) {
+    .checklist-salao-topo {
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
+.checklist-salao-topo .campo-topo {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.checklist-salao-topo .campo-topo label {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.checklist-salao-topo input,
+.checklist-salao-topo select {
+    width: 100%;
+    padding: 4px 6px;
+}
+
+.checklist-salao-cab {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+/* Moldura igual nos dois blocos; o Depois fica apagado enquanto o Antes nao estiver encerrado. */
+.checklist-salao-bloco {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin: 0;
+    min-width: 0;
+    background: var(--surface);
+}
+
+.checklist-salao-bloco.bloqueado .checklist-salao-topo,
+.checklist-salao-bloco.bloqueado .table-wrap {
+    opacity: 0.55;
+}
+
+.checklist-salao-titulo {
+    font-size: 18px;
+    margin: 0 0 8px;
+}
+
+/* Icone do PDF com alteracoes ainda nao salvas: so libera depois de salvar. */
+.icone-pdf-pendente {
+    opacity: 0.4;
+}
+
+/* Lista do checklist do salao de festas: 8 colunas sem rolagem lateral. */
+.data-table.lista-compacta {
+    font-size: 13px;
+}
+
+.data-table.lista-compacta th,
+.data-table.lista-compacta td {
+    padding: 6px 5px;
+    vertical-align: middle;
+}
+
+.data-table.lista-compacta th {
+    font-size: 11px;
+    letter-spacing: 0;
+}
+
+.data-table.lista-compacta td.sem-quebra {
+    white-space: nowrap;
+}
+
+.data-table.lista-compacta .field-hint {
+    margin: 0;
+    font-size: 12px;
+}
+
+.data-table.lista-compacta .badge {
+    padding: 2px 7px;
+    font-size: 11px;
+    white-space: nowrap;
 }

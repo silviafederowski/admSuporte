@@ -60,7 +60,7 @@
                         </thead>
                         <tbody>
                         <c:forEach var="a" items="${agenda}">
-                            <tr class="clickable-row" data-id="${a.id}" data-data="${a.data}"
+                            <tr class="clickable-row" data-id="${a.id}"
                                 onclick="window.location='${pageContext.request.contextPath}/agenda/form?id=${a.id}'">
                                 <%-- Hora abaixo da data; o espaco antes do <br> mantem o texto "dd/mm/aa HH:mm",
                                      que o dataTable.js ordena e filtra como data e hora. --%>
@@ -167,32 +167,5 @@
     }
 </script>
 <script src="${pageContext.request.contextPath}/js/dataTable.js?v=9"></script>
-<script>
-    /* Ao abrir, rola ate o compromisso de hoje ou o de data mais proxima de hoje (entre os visiveis
-       com o filtro atual) e o destaca por alguns segundos. Roda depois do dataTable.js ordenar/filtrar. */
-    window.addEventListener('load', function () {
-        var hoje = new Date('${hoje}T00:00:00').getTime();
-        var melhor = null;
-        var melhorDif = Infinity;
-        document.querySelectorAll('table.data-table tbody tr[data-data]').forEach(function (tr) {
-            var iso = tr.getAttribute('data-data');
-            if (!iso || tr.style.display === 'none') {
-                return;
-            }
-            var dif = Math.abs(new Date(iso + 'T00:00:00').getTime() - hoje);
-            if (dif < melhorDif) {
-                melhorDif = dif;
-                melhor = tr;
-            }
-        });
-        if (melhor) {
-            melhor.scrollIntoView({ block: 'center' });
-            melhor.classList.add('linha-destaque');
-            setTimeout(function () {
-                melhor.classList.remove('linha-destaque');
-            }, 3000);
-        }
-    });
-</script>
 </body>
 </html>

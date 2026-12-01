@@ -57,10 +57,41 @@
                 </div>
             </div>
 
+            <%-- Escolhe uma das telas ja existentes nos itens (sem repeticao) ou "Nova tela..." para digitar. --%>
+            <c:set var="telaExistente" value="false" />
+            <c:forEach var="t" items="${telas}">
+                <c:if test="${t == item.tela}"><c:set var="telaExistente" value="true" /></c:if>
+            </c:forEach>
+            <c:set var="telaNova" value="${!telaExistente}" />
+            <div class="field-row">
+                <div class="field">
+                    <label for="telaOpcao">Tela</label>
+                    <select id="telaOpcao" name="telaOpcao" ${dis} required onchange="alternarTelaNova()">
+                        <c:forEach var="t" items="${telas}">
+                            <option value="${t}" ${t == item.tela ? 'selected' : ''}>${t}</option>
+                        </c:forEach>
+                        <option value="__nova__" ${telaNova ? 'selected' : ''}>Nova tela...</option>
+                    </select>
+                    <c:if test="${not empty errors.tela}"><div class="field-error">${errors.tela}</div></c:if>
+                </div>
+                <div class="field" id="telaNovaCampo" style="${telaNova ? '' : 'display:none;'}">
+                    <label for="telaNova">Nome da nova tela</label>
+                    <input type="text" id="telaNova" name="telaNova" value="${telaNova ? item.tela : ''}" maxlength="30" autocomplete="off" ${dis}>
+                </div>
+            </div>
+
             <div class="field">
                 <label for="descricao">Descrição</label>
                 <input type="text" id="descricao" name="descricao" value="${item.descricao}" maxlength="255" ${dis} required>
                 <c:if test="${not empty errors.descricao}"><div class="field-error">${errors.descricao}</div></c:if>
+            </div>
+
+            <%-- So os itens ativos entram nos checklists novos. --%>
+            <div class="field">
+                <label class="row-item" style="padding-left:0;">
+                    <input type="checkbox" name="ativo" ${item.ativo ? 'checked' : ''} ${dis}>
+                    <span>Ativo</span>
+                </label>
             </div>
         </form>
 
@@ -71,6 +102,14 @@
             </form>
         </c:if>
     </div>
+<script>
+    function alternarTelaNova() {
+        var nova = document.getElementById('telaOpcao').value === '__nova__';
+        document.getElementById('telaNovaCampo').style.display = nova ? '' : 'none';
+        document.getElementById('telaNova').required = nova;
+    }
+    alternarTelaNova();
+</script>
 </div>
 </body>
 </html>

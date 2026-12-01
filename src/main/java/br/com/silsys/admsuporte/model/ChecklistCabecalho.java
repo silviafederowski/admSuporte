@@ -14,8 +14,12 @@ public class ChecklistCabecalho implements Serializable {
     public static final String EM_ANDAMENTO = "em_andamento";
     public static final String DISPONIVEL = "disponivel";
     public static final String VALIDADA = "validada";
+    /** Validado, mas com algum item nao confirmado ou encomendas diferentes das do checklist. */
+    public static final String VALIDADA_DIVERG = "validada_diverg";
 
     private int encomendasSemBaixa;
+    /** Encomendas sem baixa digitadas por quem validou (null em validacoes antigas). */
+    private Integer encomendasValidacao;
     private String status = EM_ANDAMENTO;
     private String verificadoPor;
     private LocalDateTime verificadoEm;
@@ -27,6 +31,14 @@ public class ChecklistCabecalho implements Serializable {
 
     public void setEncomendasSemBaixa(int encomendasSemBaixa) {
         this.encomendasSemBaixa = encomendasSemBaixa;
+    }
+
+    public Integer getEncomendasValidacao() {
+        return encomendasValidacao;
+    }
+
+    public void setEncomendasValidacao(Integer encomendasValidacao) {
+        this.encomendasValidacao = encomendasValidacao;
     }
 
     public String getVerificadoPor() {
@@ -69,9 +81,17 @@ public class ChecklistCabecalho implements Serializable {
         return statusLabel(status);
     }
 
-    /** Validada: depois disso ninguem altera mais nada no checklist. */
+    /** Validado (com ou sem divergencia): o checklist nao muda mais; so quem validou altera a validacao. */
     public boolean isVerificado() {
-        return VALIDADA.equals(status);
+        return isValidado(status);
+    }
+
+    public boolean isDivergente() {
+        return VALIDADA_DIVERG.equals(status);
+    }
+
+    public static boolean isValidado(String status) {
+        return VALIDADA.equals(status) || VALIDADA_DIVERG.equals(status);
     }
 
     public static String statusLabel(String status) {
@@ -79,7 +99,10 @@ public class ChecklistCabecalho implements Serializable {
             return "Disponível para validação";
         }
         if (VALIDADA.equals(status)) {
-            return "Validada";
+            return "Validado";
+        }
+        if (VALIDADA_DIVERG.equals(status)) {
+            return "Validado com divergência";
         }
         return "Em andamento";
     }

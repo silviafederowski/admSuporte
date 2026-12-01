@@ -101,9 +101,9 @@ public final class SchemaInitializer {
         {"checklist-itens", "Cadastro de itens de checklist", "0", "edicao"},
         {"checklist-itens", "Cadastro de itens de checklist", "5", "edicao"},
         {"checklist-itens", "Cadastro de itens de checklist", "10", "consulta"},
-        {"checklist-portaria", "Checklist", "0", "edicao"},
-        {"checklist-portaria", "Checklist", "5", "edicao"},
-        {"checklist-portaria", "Checklist", "10", "edicao"},
+        {"checklist-portaria", "Checklist portaria", "0", "edicao"},
+        {"checklist-portaria", "Checklist portaria", "5", "edicao"},
+        {"checklist-portaria", "Checklist portaria", "10", "edicao"},
         // "autorizacoes" e so informativa nesta lista: o acesso a propria tela de Autorizacoes
         // e sempre fixo no codigo (AutorizacaoMenuFormServlet/DeleteServlet), nunca controlado
         // por esta tabela - assim nao ha risco de alguem se trancar fora editando essa linha.
@@ -166,6 +166,37 @@ public final class SchemaInitializer {
                 }
             }
             ensureChecklistItensTipoUsuario(conn);
+            ensureChecklistItensAtivoColumn(conn);
+            ensureChecklistItensTelaColumn(conn);
+            if (!columnExists(conn, "checklist_salao", "data_depois")) {
+                // Data e usuario do "Depois" do checklist do salao de festas.
+                try (Statement stmt = conn.createStatement()) {
+                    stmt.executeUpdate("ALTER TABLE checklist_salao ADD COLUMN data_depois DATE NULL");
+                    stmt.executeUpdate("ALTER TABLE checklist_salao ADD COLUMN usuario_depois VARCHAR(255) NULL");
+                }
+            }
+            if (!columnExists(conn, "checklist_salao", "hora")) {
+                // Hora do Antes e do Depois, e se cada um foi encerrado (PDF gerado pelo icone); senao, em andamento.
+                try (Statement stmt = conn.createStatement()) {
+                    stmt.executeUpdate("ALTER TABLE checklist_salao ADD COLUMN hora TIME NULL AFTER data");
+                    stmt.executeUpdate("ALTER TABLE checklist_salao ADD COLUMN hora_depois TIME NULL");
+                    stmt.executeUpdate("ALTER TABLE checklist_salao ADD COLUMN antes_encerrado CHAR(1) NOT NULL DEFAULT 'N'");
+                    stmt.executeUpdate("ALTER TABLE checklist_salao ADD COLUMN depois_encerrado CHAR(1) NOT NULL DEFAULT 'N'");
+                }
+            }
+            // Checklists do salao gravados antes de existir a hora: usa a hora em que foram criados (Antes)
+            // e a da ultima alteracao (Depois), para a hora sair na tela e nos PDFs.
+            try (Statement stmt = conn.createStatement()) {
+                stmt.executeUpdate("UPDATE checklist_salao SET hora = TIME(criado_em) WHERE hora IS NULL");
+                stmt.executeUpdate("UPDATE checklist_salao SET hora_depois = TIME(COALESCE(alterado_em, criado_em)) "
+                        + "WHERE hora_depois IS NULL AND data_depois IS NOT NULL");
+            }
+            if (!columnExists(conn, "checklist_salao", "condomino_depois")) {
+                // Condomino no Depois (pode ser outro que o do Antes).
+                try (Statement stmt = conn.createStatement()) {
+                    stmt.executeUpdate("ALTER TABLE checklist_salao ADD COLUMN condomino_depois VARCHAR(255) NULL");
+                }
+            }
             // Validacao do checklist por um colega do mesmo tipo de usuario (ou por quem ve todos):
             // quem/quando/observacao geral no cabecalho (colunas verificado_*), mais o status.
             if (!columnExists(conn, "checklist_cabecalho", "verificado_por")) {
@@ -183,9 +214,10 @@ public final class SchemaInitializer {
                     stmt.executeUpdate("UPDATE checklist_cabecalho SET status = 'validada' WHERE verificado_em IS NOT NULL");
                     stmt.executeUpdate(
                         "ALTER TABLE checklist_cabecalho ADD CONSTRAINT chk_checklist_cabecalho_status " +
-                        "CHECK (status IN ('em_andamento', 'disponivel', 'validada'))");
+                        "CHECK (status IN " + STATUS_CHECKLIST + ")");
                 }
             }
+            ensureChecklistValidacaoEncomendas(conn);
             // Validacao item a item: confirmado (S/N) ou a observacao de quem validou.
             if (!columnExists(conn, "checklist_portaria", "validado")) {
                 try (Statement stmt = conn.createStatement()) {
@@ -525,7 +557,43 @@ public final class SchemaInitializer {
                 "  id INT PRIMARY KEY AUTO_INCREMENT," +
                 "  user_type_id INT NOT NULL," +
                 "  descricao VARCHAR(255) NOT NULL," +
+                "  tela VARCHAR(30) NOT NULL DEFAULT 'portaria'," +
                 "  CONSTRAINT fk_checklist_itens_user_type FOREIGN KEY (user_type_id) REFERENCES user_types(id)" +
+                ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+            // Checklist do salao de festas: cabecalho (data, condomino, unidade, quem fez) e, por item
+            // de checklist da tela "salão de festas", a situacao antes e depois do uso (checado + observacao).
+            stmt.executeUpdate(
+                "CREATE TABLE IF NOT EXISTS checklist_salao (" +
+                "  id INT PRIMARY KEY AUTO_INCREMENT," +
+                "  data DATE NOT NULL," +
+                "  hora TIME NULL," +
+                "  condomino VARCHAR(255) NOT NULL," +
+                "  unidade_chave INT(11) NOT NULL," +
+                "  usuario VARCHAR(255) NOT NULL," +
+                "  criado_em DATETIME NOT NULL," +
+                "  alterado_em DATETIME NULL," +
+                "  data_depois DATE NULL," +
+                "  hora_depois TIME NULL," +
+                "  antes_encerrado CHAR(1) NOT NULL DEFAULT 'N'," +
+                "  depois_encerrado CHAR(1) NOT NULL DEFAULT 'N'," +
+                "  usuario_depois VARCHAR(255) NULL," +
+                "  condomino_depois VARCHAR(255) NULL," +
+                "  CONSTRAINT fk_checklist_salao_unidade FOREIGN KEY (unidade_chave) REFERENCES unidades(chave)" +
+                ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+            stmt.executeUpdate(
+                "CREATE TABLE IF NOT EXISTS checklist_salao_itens (" +
+                "  checklist_id INT NOT NULL," +
+                "  item_id INT NOT NULL," +
+                "  antes CHAR(1) NOT NULL DEFAULT 'N'," +
+                "  antes_obs VARCHAR(1000) NULL," +
+                "  depois CHAR(1) NOT NULL DEFAULT 'N'," +
+                "  depois_obs VARCHAR(1000) NULL," +
+                "  PRIMARY KEY (checklist_id, item_id)," +
+                "  CONSTRAINT fk_checklist_salao_itens_checklist FOREIGN KEY (checklist_id) REFERENCES checklist_salao(id) ON DELETE CASCADE," +
+                "  CONSTRAINT fk_checklist_salao_itens_item FOREIGN KEY (item_id) REFERENCES checklist_itens(id)," +
+                "  CONSTRAINT chk_checklist_salao_itens_antes CHECK (antes IN ('S', 'N'))," +
+                "  CONSTRAINT chk_checklist_salao_itens_depois CHECK (depois IN ('S', 'N'))" +
                 ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
             // Dados do checklist como um todo (um por data+usuario, como o agrupamento de checklist_portaria):
@@ -540,7 +608,7 @@ public final class SchemaInitializer {
                 "  verificacao_obs VARCHAR(1000) NULL," +
                 "  status VARCHAR(20) NOT NULL DEFAULT 'em_andamento'," +
                 "  PRIMARY KEY (data, usuario)," +
-                "  CONSTRAINT chk_checklist_cabecalho_status CHECK (status IN ('em_andamento', 'disponivel', 'validada'))," +
+                "  CONSTRAINT chk_checklist_cabecalho_status CHECK (status IN " + STATUS_CHECKLIST + ")," +
                 "  CONSTRAINT chk_checklist_cabecalho_encomendas CHECK (encomendas_sem_baixa >= 0)" +
                 ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
@@ -1936,6 +2004,99 @@ public final class SchemaInitializer {
             stmt.executeUpdate(
                 "UPDATE autorizacoes_menu SET tela_descricao = 'Checklist' " +
                 "WHERE tela_codigo = 'checklist-portaria' AND tela_descricao = 'Checklist da portaria'");
+        }
+    }
+
+    /** Valores aceitos em checklist_cabecalho.status (CHECK da coluna). */
+    private static final String STATUS_CHECKLIST =
+            "('em_andamento', 'disponivel', 'validada', 'validada_diverg')";
+
+    /**
+     * Validacao com recontagem das encomendas: status "validada_diverg" (validado com divergencia),
+     * encomendas sem baixa digitadas por quem validou (checklist_cabecalho.encomendas_validacao) e
+     * as quantidades por unidade digitadas por quem validou (checklist_encomendas_validacao).
+     */
+    private static void ensureChecklistValidacaoEncomendas(Connection conn) throws SQLException {
+        // O checklist e sempre "disponivel para validacao" ate ser validado: nao existe mais "em andamento".
+        try (Statement stmt = conn.createStatement()) {
+            stmt.executeUpdate("UPDATE checklist_cabecalho SET status = 'disponivel' WHERE status = 'em_andamento'");
+            stmt.executeUpdate("ALTER TABLE checklist_cabecalho ALTER COLUMN status SET DEFAULT 'disponivel'");
+        }
+        if (!checkContem(conn, "chk_checklist_cabecalho_status", "validada_diverg")) {
+            try (Statement stmt = conn.createStatement()) {
+                if (constraintExists(conn, "checklist_cabecalho", "chk_checklist_cabecalho_status")) {
+                    stmt.executeUpdate("ALTER TABLE checklist_cabecalho DROP CONSTRAINT chk_checklist_cabecalho_status");
+                }
+                stmt.executeUpdate("ALTER TABLE checklist_cabecalho ADD CONSTRAINT chk_checklist_cabecalho_status " +
+                        "CHECK (status IN " + STATUS_CHECKLIST + ")");
+            }
+        }
+        if (!columnExists(conn, "checklist_cabecalho", "encomendas_validacao")) {
+            try (Statement stmt = conn.createStatement()) {
+                stmt.executeUpdate("ALTER TABLE checklist_cabecalho ADD COLUMN encomendas_validacao INT NULL");
+            }
+        }
+        try (Statement stmt = conn.createStatement()) {
+            stmt.executeUpdate(
+                "CREATE TABLE IF NOT EXISTS checklist_encomendas_validacao (" +
+                "  data DATE NOT NULL," +
+                "  usuario VARCHAR(255) NOT NULL," +
+                "  unidade_chave INT(11) NOT NULL," +
+                "  quantidade INT NOT NULL," +
+                "  PRIMARY KEY (data, usuario, unidade_chave)," +
+                "  CONSTRAINT fk_checklist_enc_validacao_unidade FOREIGN KEY (unidade_chave) REFERENCES unidades(chave) ON DELETE CASCADE," +
+                "  CONSTRAINT chk_checklist_enc_validacao_qtde CHECK (quantidade BETWEEN 1 AND 999)" +
+                ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        }
+    }
+
+    /** O CHECK informado existe e o texto dele contem "trecho"? */
+    private static boolean checkContem(Connection conn, String constraintName, String trecho) throws SQLException {
+        try (PreparedStatement check = conn.prepareStatement(
+                "SELECT check_clause FROM information_schema.check_constraints " +
+                "WHERE constraint_schema = DATABASE() AND constraint_name = ?")) {
+            check.setString(1, constraintName);
+            try (ResultSet rs = check.executeQuery()) {
+                return rs.next() && rs.getString(1) != null && rs.getString(1).contains(trecho);
+            }
+        }
+    }
+
+    /**
+     * Item de checklist ativo ('S') ou inativo ('N'); so os ativos entram nos checklists novos.
+     * Os itens que ja existiam ao criar a coluna ficam inativos; os novos nascem ativos (default 'S').
+     */
+    private static void ensureChecklistItensAtivoColumn(Connection conn) throws SQLException {
+        if (!columnExists(conn, "checklist_itens", "ativo")) {
+            try (Statement stmt = conn.createStatement()) {
+                stmt.executeUpdate("ALTER TABLE checklist_itens ADD COLUMN ativo CHAR(1) NOT NULL DEFAULT 'N'");
+                stmt.executeUpdate("ALTER TABLE checklist_itens ALTER COLUMN ativo SET DEFAULT 'S'");
+            }
+        }
+        if (!constraintExists(conn, "checklist_itens", "chk_checklist_itens_ativo")) {
+            try (Statement stmt = conn.createStatement()) {
+                stmt.executeUpdate(
+                    "ALTER TABLE checklist_itens ADD CONSTRAINT chk_checklist_itens_ativo CHECK (ativo IN ('S', 'N'))");
+            }
+        }
+    }
+
+    /**
+     * Tela a que o item de checklist pertence (hoje so "portaria"). Os itens que ja existiam ao criar
+     * a coluna ficam todos com "portaria". Tambem renomeia a tela "Checklist" para "Checklist portaria"
+     * no menu de autorizacoes.
+     */
+    private static void ensureChecklistItensTelaColumn(Connection conn) throws SQLException {
+        if (!columnExists(conn, "checklist_itens", "tela")) {
+            try (Statement stmt = conn.createStatement()) {
+                stmt.executeUpdate("ALTER TABLE checklist_itens ADD COLUMN tela VARCHAR(30) NOT NULL DEFAULT 'portaria' AFTER user_type_id");
+                stmt.executeUpdate("UPDATE checklist_itens SET tela = 'portaria'");
+            }
+        }
+        try (Statement stmt = conn.createStatement()) {
+            stmt.executeUpdate(
+                "UPDATE autorizacoes_menu SET tela_descricao = 'Checklist portaria' " +
+                "WHERE tela_codigo = 'checklist-portaria' AND tela_descricao IN ('Checklist', 'Checklist da portaria')");
         }
     }
 

@@ -85,7 +85,11 @@ public class ChecklistPortariaResumo implements Serializable {
     }
 
     public boolean isVerificado() {
-        return ChecklistCabecalho.VALIDADA.equals(status);
+        return ChecklistCabecalho.isValidado(status);
+    }
+
+    public boolean isDivergente() {
+        return ChecklistCabecalho.VALIDADA_DIVERG.equals(status);
     }
 
     /** Status do checklist; checklist sem cabecalho (antigo) conta como em andamento. */

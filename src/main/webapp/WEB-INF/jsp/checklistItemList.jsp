@@ -43,16 +43,20 @@
                     <table class="data-table" data-sortable>
                         <thead>
                         <tr>
+                            <th style="width:110px;">Tela</th>
                             <th style="width:160px;">Tipo usuário</th>
                             <th style="text-align:left;">Descrição</th>
+                            <th style="width:90px;">Situação</th>
                         </tr>
                         </thead>
                         <tbody>
                         <c:forEach var="i" items="${itens}">
                             <tr class="clickable-row"
                                 onclick="window.location='${pageContext.request.contextPath}/checklist-itens/form?id=${i.id}'">
+                                <td>${i.tela}</td>
                                 <td>${i.userTypeName}</td>
                                 <td style="text-align:left;">${i.descricao}</td>
+                                <td><span class="badge ${i.ativo ? 'badge-ativo' : 'badge-inativo'}">${i.ativo ? 'Ativo' : 'Inativo'}</span></td>
                             </tr>
                         </c:forEach>
                         </tbody>

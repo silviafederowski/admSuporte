@@ -46,7 +46,7 @@ public class ChecklistPortariaFormServlet extends HttpServlet {
 
     private static final long serialVersionUID = 1L;
     private static final Logger LOGGER = Logger.getLogger(ChecklistPortariaFormServlet.class.getName());
-    private static final String TELA_LOG = "Checklist";
+    private static final String TELA_LOG = "Checklist portaria";
 
     private final ChecklistPortariaDao checklistDao = new ChecklistPortariaDao();
     private final OperacaoLogDao operacaoLogDao = new OperacaoLogDao();
@@ -73,7 +73,7 @@ public class ChecklistPortariaFormServlet extends HttpServlet {
      * O que o usuario logado pode fazer num checklist gravado. Abrem: o autor, quem ve todos e os
      * colegas do mesmo tipo do autor. Alteram itens/encomendas/status: autor, zelador(a) e administrador(a).
      * Validam: colegas e quem ve todos, nunca o autor, e so com status "disponivel". Depois de
-     * validado, ninguem altera mais nada.
+     * validado (com ou sem divergencia), o checklist nao muda mais e so quem validou altera a validacao.
      */
     private static final class Permissoes {
         boolean abrir;
@@ -108,7 +108,9 @@ public class ChecklistPortariaFormServlet extends HttpServlet {
         p.abrir = dono || veTodos || colega;
         // Alteram: so quem incluiu, zelador(a) ou administrador(a) (sindico ve e valida, mas nao altera).
         p.editar = (dono || alteraDeTodos(request)) && !validada;
-        p.verificar = !dono && (veTodos || colega) && disponivel;
+        boolean quemValidou = validada && logado != null && cabecalho.getVerificadoPor() != null
+                && cabecalho.getVerificadoPor().trim().equalsIgnoreCase(logado.trim());
+        p.verificar = !dono && (((veTodos || colega) && disponivel) || quemValidou);
         return p;
     }
 
@@ -131,13 +133,20 @@ public class ChecklistPortariaFormServlet extends HttpServlet {
                             + "Os dados abaixo são os atuais: confira e faça de novo o que for preciso.");
                 }
                 if (request.getParameter("verificado") != null) {
-                    request.setAttribute("infoMessage", "Validação registrada. O checklist não pode mais ser alterado.");
+                    request.setAttribute("infoMessage", "Validação registrada. O checklist não pode mais ser "
+                            + "alterado; só quem validou pode alterar a validação, pelo ícone 🔎.");
                 }
-                // Tela de validacao (icone da lista): so para quem pode validar; o resto fica so leitura.
-                if (request.getParameter("validar") != null) {
+                // Tela de validacao: pelo icone da lista, ou ao abrir (clique na linha) um checklist
+                // "disponivel para validacao" que o usuario logado pode validar. Ja validado, so pelo
+                // icone/botao "Alterar validacao" (quem validou); o resto fica so leitura.
+                ChecklistCabecalho cab = (ChecklistCabecalho) request.getAttribute("cabecalho");
+                boolean abrirValidando = Boolean.TRUE.equals(request.getAttribute("podeVerificar"))
+                        && cab != null && ChecklistCabecalho.DISPONIVEL.equals(cab.getStatus());
+                if (request.getParameter("validar") != null || abrirValidando) {
                     if (!Boolean.TRUE.equals(request.getAttribute("podeVerificar"))) {
                         request.setAttribute("formError", "Este checklist não está disponível para você validar "
-                                + "(só com o status \"Disponível para validação\", por um colega do autor).");
+                                + "(só com o status \"Disponível para validação\", por um colega do autor; "
+                                + "depois de validado, só quem validou pode alterar a validação).");
                     } else {
                         request.setAttribute("modoValidacao", true);
                         request.setAttribute("podeEditar", false);
@@ -351,8 +360,10 @@ public class ChecklistPortariaFormServlet extends HttpServlet {
     /**
      * Conclui a validacao (tela aberta pelo icone da lista). Quem valida e sempre o usuario logado e
      * a data/hora e o momento do registro. Em cada item: confirmado (val_<id>) ou a observacao de
-     * quem validou (valobs_<id>), nunca os dois, e todo item precisa de um deles. So com status
-     * "disponivel"; depois o status vira "validada" e o checklist fica travado.
+     * quem validou (valobs_<id>), nunca os dois, e todo item precisa de um deles. Quem valida tambem
+     * reconta as encomendas (valEncomendas e valestoque_<chave>); diferenca nao impede concluir.
+     * Status: "validada" se tudo confirmado e as encomendas coincidem, senao "validada_diverg".
+     * Com status "disponivel" ou, ja validado, so por quem validou (alteracao da validacao).
      */
     private void salvarValidacao(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
@@ -371,11 +382,13 @@ public class ChecklistPortariaFormServlet extends HttpServlet {
         }
 
         try {
-            Permissoes p = permissoes(request, usuarioChecklist, checklistDao.buscarCabecalho(data, usuarioChecklist));
+            ChecklistCabecalho cabecalho = checklistDao.buscarCabecalho(data, usuarioChecklist);
+            Permissoes p = permissoes(request, usuarioChecklist, cabecalho);
             if (!p.verificar) {
                 response.sendRedirect(urlExistente(request, data, usuarioChecklist));
                 return;
             }
+            boolean alteracao = cabecalho.isVerificado();
             if (!impressao(data, usuarioChecklist).equals(request.getParameter("impressao"))) {
                 // O checklist mudou depois que a tela de validacao foi aberta: valida so o que e atual.
                 response.sendRedirect(urlExistente(request, data, usuarioChecklist) + "&validar=1&conflito=1");
@@ -392,21 +405,57 @@ public class ChecklistPortariaFormServlet extends HttpServlet {
             String erro = null;
             for (ChecklistPortaria c : linhas) {
                 if (!confirmados.contains(c.getId()) && !obsValidacao.containsKey(c.getId())) {
-                    erro = "Em cada item, confirme a validação ou escreva o motivo de não confirmar. Falta: "
+                    erro = "Em cada item, concorde (clique em ✔ ao lado do item) ou discorde escrevendo o motivo. Falta: "
                             + c.getItemDescricao();
                     break;
                 }
             }
+            Integer valEncomendas = lerEncomendas(request, "valEncomendas");
+            if (erro == null && valEncomendas == null) {
+                erro = "Na validação, " + Character.toLowerCase(ERRO_ENCOMENDAS.charAt(0)) + ERRO_ENCOMENDAS.substring(1);
+            }
+            Map<Integer, Integer> valEstoque = lerEstoque(request, "valestoque_");
+            if (erro == null && valEstoque == null) {
+                erro = "Na validação: " + request.getAttribute("erroEstoque");
+            }
+            Map<Integer, Integer> estoque = checklistDao.buscarEncomendasEstoque(data, usuarioChecklist);
+            List<Unidade> unidades = unidadeDao.listAll();
+            if (erro == null) {
+                // Unidade com encomenda no checklist: quem valida confirma (valconf) ou altera a quantidade.
+                Set<Integer> unidadesConfirmadas = idsMarcados(request, "valconf");
+                List<String> semResposta = new ArrayList<>();
+                for (Unidade u : unidades) {
+                    int original = estoque.getOrDefault(u.getChave(), 0);
+                    if (original > 0 && valEstoque.getOrDefault(u.getChave(), 0) == original
+                            && !unidadesConfirmadas.contains(u.getChave())) {
+                        semResposta.add(u.getCodigo());
+                    }
+                }
+                if (!semResposta.isEmpty()) {
+                    erro = "Confirme (clique em ✔) ou altere a quantidade de encomendas de cada unidade que tem "
+                            + "encomenda no checklist. Falta: " + String.join(", ", semResposta);
+                }
+            }
             String validador = usuarioLogado(request);
-            if (erro == null && !checklistDao.validar(data, usuarioChecklist, confirmados, obsValidacao,
-                    validador, DateFormatUtil.agora(), obsGeral)) {
-                erro = "Este checklist não está disponível para você validar (já validado, fora do status "
-                        + "\"Disponível para validação\" ou incluído por você).";
+            String status = null;
+            List<String> divergencias = new ArrayList<>();
+            if (erro == null) {
+                divergencias = divergencias(linhas, confirmados, cabecalho.getEncomendasSemBaixa(),
+                        estoque, valEncomendas, valEstoque, unidades);
+                status = divergencias.isEmpty() ? ChecklistCabecalho.VALIDADA : ChecklistCabecalho.VALIDADA_DIVERG;
+                if (!checklistDao.validar(data, usuarioChecklist, confirmados, obsValidacao, validador,
+                        DateFormatUtil.agora(), obsGeral, valEncomendas, valEstoque, status)) {
+                    erro = "Este checklist não está disponível para você validar (fora do status \"Disponível "
+                            + "para validação\", validado por outra pessoa ou incluído por você).";
+                }
             }
             if (erro == null) {
-                operacaoLogDao.registrar(validador, TELA_LOG, "Validar checklist de " + DateFormatUtil.formatar(data)
+                operacaoLogDao.registrar(validador, TELA_LOG, (alteracao ? "Alterar validação do checklist de "
+                        : "Validar checklist de ") + DateFormatUtil.formatar(data)
                         + " - " + usuarioChecklist + " (" + confirmados.size() + " de " + linhas.size()
-                        + " itens confirmados)", registroChecklist(data, usuarioChecklist));
+                        + " itens confirmados; " + ChecklistCabecalho.statusLabel(status)
+                        + (divergencias.isEmpty() ? "" : ": " + String.join("; ", divergencias)) + ")",
+                        registroChecklist(data, usuarioChecklist));
                 response.sendRedirect(urlExistente(request, data, usuarioChecklist) + "&verificado=1");
                 return;
             }
@@ -430,6 +479,46 @@ public class ChecklistPortariaFormServlet extends HttpServlet {
             }
         }
         forward(request, response);
+    }
+
+    /**
+     * O que diverge entre o checklist e a validacao: itens nao confirmados e encomendas (no app e
+     * por unidade) recontadas com valor diferente. Lista vazia = tudo confere.
+     */
+    private static List<String> divergencias(List<ChecklistPortaria> linhas, Set<Integer> confirmados,
+                                             int encomendas, Map<Integer, Integer> estoque,
+                                             int valEncomendas, Map<Integer, Integer> valEstoque,
+                                             List<Unidade> unidades) {
+        List<String> result = new ArrayList<>();
+        int naoConfirmados = 0;
+        for (ChecklistPortaria c : linhas) {
+            if (!confirmados.contains(c.getId())) {
+                naoConfirmados++;
+            }
+        }
+        if (naoConfirmados > 0) {
+            result.add(naoConfirmados + " item(ns) com discordância");
+        }
+        result.addAll(divergenciasEncomendas(encomendas, estoque, valEncomendas, valEstoque, unidades));
+        return result;
+    }
+
+    /** Encomendas recontadas na validacao com valor diferente do checklist (vazio/0 sao iguais). */
+    private static List<String> divergenciasEncomendas(int encomendas, Map<Integer, Integer> estoque,
+                                                       int valEncomendas, Map<Integer, Integer> valEstoque,
+                                                       List<Unidade> unidades) {
+        List<String> result = new ArrayList<>();
+        if (encomendas != valEncomendas) {
+            result.add("encomendas s/baixa no app: checklist " + encomendas + ", validação " + valEncomendas);
+        }
+        for (Unidade u : unidades) {
+            int antes = estoque.getOrDefault(u.getChave(), 0);
+            int depois = valEstoque.getOrDefault(u.getChave(), 0);
+            if (antes != depois) {
+                result.add("unidade " + u.getCodigo() + ": checklist " + antes + ", validação " + depois);
+            }
+        }
+        return result;
     }
 
     /**
@@ -484,10 +573,12 @@ public class ChecklistPortariaFormServlet extends HttpServlet {
         return "checklist:" + data + "|" + (usuario == null ? "" : usuario.trim());
     }
 
-    /** Status escolhido pelo autor: so "em_andamento" ou "disponivel" ("validada" so pela validacao). */
+    /**
+     * Status ao gravar (inclusao/alteracao pelo autor): sempre "disponivel" para validacao; so a
+     * validacao muda para "validada"/"validada_diverg". ("em_andamento" ficou so para dados antigos.)
+     */
     private String lerStatus(HttpServletRequest request) {
-        return ChecklistCabecalho.DISPONIVEL.equals(request.getParameter("status"))
-                ? ChecklistCabecalho.DISPONIVEL : ChecklistCabecalho.EM_ANDAMENTO;
+        return ChecklistCabecalho.DISPONIVEL;
     }
 
     private void prepararNovo(HttpServletRequest request, LocalDate data, LocalTime hora, String usuario,
@@ -528,11 +619,67 @@ public class ChecklistPortariaFormServlet extends HttpServlet {
         request.setAttribute("itens", itens);
         request.setAttribute("encomendas", cabecalho != null ? cabecalho.getEncomendasSemBaixa() : null);
         request.setAttribute("cabecalho", cabecalho);
-        prepararEstoque(request, checklistDao.buscarEncomendasEstoque(primeiro.getData(), primeiro.getUsuario()));
+        Map<Integer, Integer> estoque = checklistDao.buscarEncomendasEstoque(primeiro.getData(), primeiro.getUsuario());
+        prepararEstoque(request, estoque);
+        prepararValidacaoEncomendas(request, primeiro, cabecalho, estoque);
         request.setAttribute("podeEditar", p.editar);
         request.setAttribute("podeVerificar", p.verificar);
         request.setAttribute("impressao", impressao(primeiro.getData(), primeiro.getUsuario()));
         return true;
+    }
+
+    /**
+     * Encomendas da validacao: "valEncomendas" e "valEstoqueValores" (chave como texto -> valor) com o
+     * que foi digitado (formulario reexibido por erro), senao o gravado na validacao, senao os valores
+     * do checklist (para quem valida digitar por cima). Ja validado com recontagem gravada:
+     * "divergenciasEncomendas" com o que difere do checklist (para a tela marcar em vermelho).
+     */
+    private void prepararValidacaoEncomendas(HttpServletRequest request, ChecklistPortaria primeiro,
+                                             ChecklistCabecalho cabecalho, Map<Integer, Integer> estoque)
+            throws SQLException {
+        if (cabecalho == null) {
+            return;
+        }
+        boolean temRecontagem = cabecalho.isVerificado() && cabecalho.getEncomendasValidacao() != null;
+        Map<Integer, Integer> valEstoque = temRecontagem
+                ? checklistDao.buscarEncomendasValidacao(primeiro.getData(), primeiro.getUsuario()) : estoque;
+        int valEncomendas = temRecontagem ? cabecalho.getEncomendasValidacao() : cabecalho.getEncomendasSemBaixa();
+
+        @SuppressWarnings("unchecked")
+        List<Unidade> unidades = (List<Unidade>) request.getAttribute("unidades");
+        Map<String, String> valores = new HashMap<>();
+        for (Unidade u : unidades) {
+            String digitado = request.getParameter("valestoque_" + u.getChave());
+            Integer salvo = valEstoque.get(u.getChave());
+            valores.put(String.valueOf(u.getChave()),
+                    digitado != null ? digitado.trim() : (salvo != null ? String.valueOf(salvo) : ""));
+        }
+        // Unidades ja confirmadas (✔): as marcadas no formulario reexibido por erro; na alteracao de uma
+        // validacao gravada, as que tinham encomenda e ficaram iguais (foram confirmadas da outra vez).
+        Set<String> confirmadas = new HashSet<>();
+        if ("validar".equals(request.getParameter("modo"))) {
+            for (Integer chave : idsMarcados(request, "valconf")) {
+                confirmadas.add(String.valueOf(chave));
+            }
+        } else if (temRecontagem) {
+            for (Map.Entry<Integer, Integer> e : estoque.entrySet()) {
+                if (e.getValue() != null && e.getValue() > 0 && e.getValue().equals(valEstoque.get(e.getKey()))) {
+                    confirmadas.add(String.valueOf(e.getKey()));
+                }
+            }
+        }
+        String digitado = request.getParameter("valEncomendas");
+        request.setAttribute("valEncomendas", digitado != null ? digitado.trim() : String.valueOf(valEncomendas));
+        request.setAttribute("valEstoqueValores", valores);
+        request.setAttribute("valConfirmadas", confirmadas);
+        request.setAttribute("temRecontagem", temRecontagem);
+        if (temRecontagem) {
+            request.setAttribute("divergenciasEncomendas", divergenciasEncomendas(cabecalho.getEncomendasSemBaixa(),
+                    estoque, valEncomendas, valEstoque, unidades));
+            // Totais no estoque (checklist e validacao): se diferentes, a tela mostra o da validacao ao lado.
+            request.setAttribute("somaEstoqueChecklist", soma(estoque));
+            request.setAttribute("somaEstoqueValidacao", soma(valEstoque));
+        }
     }
 
     private static final String ERRO_ENCOMENDAS =
@@ -566,9 +713,14 @@ public class ChecklistPortariaFormServlet extends HttpServlet {
      * Devolve null (e poe a mensagem em request "erroEstoque") se alguma quantidade for invalida.
      */
     private Map<Integer, Integer> lerEstoque(HttpServletRequest request) throws SQLException {
+        return lerEstoque(request, "estoque_");
+    }
+
+    /** Mesma leitura, com outro prefixo de campo (ex.: "valestoque_" para a recontagem da validacao). */
+    private Map<Integer, Integer> lerEstoque(HttpServletRequest request, String prefixo) throws SQLException {
         Map<Integer, Integer> result = new HashMap<>();
         for (Unidade u : unidadeDao.listAll()) {
-            String valor = request.getParameter("estoque_" + u.getChave());
+            String valor = request.getParameter(prefixo + u.getChave());
             if (ValidationUtil.isBlank(valor)) {
                 continue;
             }
@@ -626,7 +778,12 @@ public class ChecklistPortariaFormServlet extends HttpServlet {
 
     /** Campo obrigatorio "encomendasSemBaixa": inteiro de 0 a 999, ou null se vazio/invalido. */
     private Integer lerEncomendas(HttpServletRequest request) {
-        String valor = request.getParameter("encomendasSemBaixa");
+        return lerEncomendas(request, "encomendasSemBaixa");
+    }
+
+    /** Mesma leitura, de outro campo (ex.: "valEncomendas", recontagem da validacao). */
+    private Integer lerEncomendas(HttpServletRequest request, String campo) {
+        String valor = request.getParameter(campo);
         if (ValidationUtil.isBlank(valor)) {
             return null;
         }

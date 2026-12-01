@@ -31,7 +31,11 @@
                 <a class="btn btn-primary" href="${pageContext.request.contextPath}/checklist-itens">Itens de checklist</a>
             </c:if>
             <c:if test="${telasPermitidas.contains('checklist-portaria')}">
-                <a class="btn btn-primary" href="${pageContext.request.contextPath}/checklist-portaria">Checklist</a>
+                <a class="btn btn-primary" href="${pageContext.request.contextPath}/checklist-portaria">Checklist portaria</a>
+            </c:if>
+            <%-- Checklist salao de festas: nivel 0 ou tipo de usuario dos itens da tela "salão de festas" (ver MenuServlet). --%>
+            <c:if test="${telasPermitidas.contains('checklist-salao')}">
+                <a class="btn btn-primary" href="${pageContext.request.contextPath}/checklist-salao">Checklist salão de festas</a>
             </c:if>
             <c:if test="${telasPermitidas.contains('documento-condominio')}">
                 <a class="btn btn-primary" href="${pageContext.request.contextPath}/documento-condominio">Dados do condomínio</a>

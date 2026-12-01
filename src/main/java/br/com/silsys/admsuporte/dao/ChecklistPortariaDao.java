@@ -29,15 +29,15 @@ public class ChecklistPortariaDao {
     private static final String ORDEM_ITENS = "i.descricao";
 
     /**
-     * Itens para um checklist novo (ainda nao gravado): os do tipo de usuario informado, ou todos
-     * se userTypeId for null (ver ChecklistPortariaFormServlet.tipoDosItens).
+     * Itens ativos da tela "portaria" para um checklist novo (ainda nao gravado): os do tipo de usuario informado, ou
+     * todos se userTypeId for null (ver ChecklistPortariaFormServlet.tipoDosItens).
      */
     public List<ChecklistPortaria> listItensParaNovo(Integer userTypeId) throws SQLException {
         List<ChecklistPortaria> result = new ArrayList<>();
         try (Connection conn = ConnectionProvider.getConnection();
              PreparedStatement stmt = conn.prepareStatement(
-                     "SELECT i.id, i.descricao FROM checklist_itens i " +
-                     (userTypeId != null ? "WHERE i.user_type_id = ? " : "") + "ORDER BY " + ORDEM_ITENS)) {
+                     "SELECT i.id, i.descricao FROM checklist_itens i WHERE i.ativo = 'S' AND i.tela = 'portaria' " +
+                     (userTypeId != null ? "AND i.user_type_id = ? " : "") + "ORDER BY " + ORDEM_ITENS)) {
             if (userTypeId != null) {
                 stmt.setInt(1, userTypeId);
             }
@@ -53,11 +53,11 @@ public class ChecklistPortariaDao {
         return result;
     }
 
-    /** Ha algum item de checklist do tipo informado (ou qualquer um, se userTypeId for null)? */
+    /** Ha algum item de checklist ativo da tela "portaria" do tipo informado (ou qualquer um, se userTypeId for null)? */
     public boolean existemItens(Integer userTypeId) throws SQLException {
         try (Connection conn = ConnectionProvider.getConnection();
              PreparedStatement stmt = conn.prepareStatement(
-                     "SELECT 1 FROM checklist_itens" + (userTypeId != null ? " WHERE user_type_id = ?" : "") + " LIMIT 1")) {
+                     "SELECT 1 FROM checklist_itens WHERE ativo = 'S' AND tela = 'portaria'" + (userTypeId != null ? " AND user_type_id = ?" : "") + " LIMIT 1")) {
             if (userTypeId != null) {
                 stmt.setInt(1, userTypeId);
             }
@@ -148,19 +148,23 @@ public class ChecklistPortariaDao {
                 Timestamp em = rs.getTimestamp("verificado_em");
                 c.setVerificadoEm(em != null ? em.toLocalDateTime() : null);
                 c.setVerificacaoObs(rs.getString("verificacao_obs"));
+                int encValidacao = rs.getInt("encomendas_validacao");
+                c.setEncomendasValidacao(rs.wasNull() ? null : encValidacao);
                 return c;
             }
         }
     }
 
     /**
-     * Valida o checklist, uma unica vez e so com status "disponivel": grava em cada linha (por id)
-     * se o item foi confirmado ou a observacao de quem validou, e no cabecalho quem/quando/observacao
-     * geral e o status "validada" (depois disso ninguem altera mais nada). Tudo na mesma transacao;
-     * false se o status nao era mais "disponivel" (ex.: outro validou ao mesmo tempo).
+     * Grava a validacao: em cada linha (por id) se o item foi confirmado ou a observacao de quem
+     * validou; no cabecalho quem/quando/observacao geral, as encomendas sem baixa recontadas e o
+     * status ("validada" ou "validada_diverg"); e as quantidades por unidade recontadas. Vale com
+     * status "disponivel" (primeira validacao) ou, ja validado, so para quem validou (alteracao da
+     * validacao). Tudo na mesma transacao; false se nao era permitido (ex.: outro validou antes).
      */
     public boolean validar(LocalDate data, String usuario, Set<Integer> confirmados, Map<Integer, String> obsValidacao,
-                           String validadoPor, LocalDateTime validadoEm, String obsGeral) throws SQLException {
+                           String validadoPor, LocalDateTime validadoEm, String obsGeral, int encomendasValidacao,
+                           Map<Integer, Integer> estoqueValidacao, String status) throws SQLException {
         List<ChecklistPortaria> linhas = listByDataUsuario(data, usuario);
         try (Connection conn = ConnectionProvider.getConnection()) {
             boolean autoCommit = conn.getAutoCommit();
@@ -168,15 +172,20 @@ public class ChecklistPortariaDao {
             try {
                 try (PreparedStatement cab = conn.prepareStatement(
                         "UPDATE checklist_cabecalho SET verificado_por = ?, verificado_em = ?, verificacao_obs = ?, " +
-                        "status = 'validada' WHERE data = ? AND usuario = ? AND status = 'disponivel' " +
+                        "encomendas_validacao = ?, status = ? WHERE data = ? AND usuario = ? " +
+                        "AND (status = 'disponivel' OR (status IN ('validada', 'validada_diverg') " +
+                        "AND TRIM(verificado_por) = TRIM(?))) " +
                         // Quem incluiu nunca valida o proprio checklist (o servlet ja barra; isto garante no banco).
                         "AND TRIM(usuario) <> TRIM(?)")) {
                     cab.setString(1, validadoPor);
                     cab.setTimestamp(2, Timestamp.valueOf(validadoEm));
                     cab.setString(3, obsGeral);
-                    cab.setDate(4, Date.valueOf(data));
-                    cab.setString(5, usuario);
-                    cab.setString(6, validadoPor);
+                    cab.setInt(4, encomendasValidacao);
+                    cab.setString(5, status);
+                    cab.setDate(6, Date.valueOf(data));
+                    cab.setString(7, usuario);
+                    cab.setString(8, validadoPor);
+                    cab.setString(9, validadoPor);
                     if (cab.executeUpdate() == 0) {
                         conn.rollback();
                         return false;
@@ -191,6 +200,26 @@ public class ChecklistPortariaDao {
                         item.addBatch();
                     }
                     item.executeBatch();
+                }
+                try (PreparedStatement del = conn.prepareStatement(
+                        "DELETE FROM checklist_encomendas_validacao WHERE data = ? AND usuario = ?")) {
+                    del.setDate(1, Date.valueOf(data));
+                    del.setString(2, usuario);
+                    del.executeUpdate();
+                }
+                try (PreparedStatement ins = conn.prepareStatement(
+                        "INSERT INTO checklist_encomendas_validacao (data, usuario, unidade_chave, quantidade) " +
+                        "VALUES (?, ?, ?, ?)")) {
+                    for (Map.Entry<Integer, Integer> e : estoqueValidacao.entrySet()) {
+                        if (e.getValue() != null && e.getValue() > 0) {
+                            ins.setDate(1, Date.valueOf(data));
+                            ins.setString(2, usuario);
+                            ins.setInt(3, e.getKey());
+                            ins.setInt(4, e.getValue());
+                            ins.addBatch();
+                        }
+                    }
+                    ins.executeBatch();
                 }
                 conn.commit();
                 return true;
@@ -212,7 +241,8 @@ public class ChecklistPortariaDao {
 
     private void atualizarStatus(Connection conn, LocalDate data, String usuario, String status) throws SQLException {
         try (PreparedStatement stmt = conn.prepareStatement(
-                "UPDATE checklist_cabecalho SET status = ? WHERE data = ? AND usuario = ? AND status <> 'validada'")) {
+                "UPDATE checklist_cabecalho SET status = ? WHERE data = ? AND usuario = ? " +
+                "AND status NOT IN ('validada', 'validada_diverg')")) {
             stmt.setString(1, status);
             stmt.setDate(2, Date.valueOf(data));
             stmt.setString(3, usuario);
@@ -222,10 +252,19 @@ public class ChecklistPortariaDao {
 
     /** Encomendas em estoque por unidade (chave -> quantidade > 0) contadas no checklist (data, usuario). */
     public Map<Integer, Integer> buscarEncomendasEstoque(LocalDate data, String usuario) throws SQLException {
+        return buscarPorUnidade("checklist_encomendas", data, usuario);
+    }
+
+    /** Encomendas em estoque por unidade recontadas por quem validou (chave -> quantidade > 0). */
+    public Map<Integer, Integer> buscarEncomendasValidacao(LocalDate data, String usuario) throws SQLException {
+        return buscarPorUnidade("checklist_encomendas_validacao", data, usuario);
+    }
+
+    private Map<Integer, Integer> buscarPorUnidade(String tabela, LocalDate data, String usuario) throws SQLException {
         Map<Integer, Integer> result = new java.util.HashMap<>();
         try (Connection conn = ConnectionProvider.getConnection();
              PreparedStatement stmt = conn.prepareStatement(
-                     "SELECT unidade_chave, quantidade FROM checklist_encomendas WHERE data = ? AND usuario = ?")) {
+                     "SELECT unidade_chave, quantidade FROM " + tabela + " WHERE data = ? AND usuario = ?")) {
             stmt.setDate(1, Date.valueOf(data));
             stmt.setString(2, usuario);
             try (ResultSet rs = stmt.executeQuery()) {

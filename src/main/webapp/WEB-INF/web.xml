@@ -145,6 +145,27 @@
         <filter-name>AuthFilter</filter-name>
         <url-pattern>/checklist-itens/excluir</url-pattern>
     </filter-mapping>
+    <!-- Checklist salao de festas: acesso conferido no servlet (ChecklistSalaoServlet.podeAcessar), nao em autorizacoes_menu. -->
+    <filter-mapping>
+        <filter-name>AuthFilter</filter-name>
+        <url-pattern>/checklist-salao</url-pattern>
+    </filter-mapping>
+    <filter-mapping>
+        <filter-name>AuthFilter</filter-name>
+        <url-pattern>/checklist-salao/form</url-pattern>
+    </filter-mapping>
+    <filter-mapping>
+        <filter-name>AuthFilter</filter-name>
+        <url-pattern>/checklist-salao/excluir</url-pattern>
+    </filter-mapping>
+    <filter-mapping>
+        <filter-name>AuthFilter</filter-name>
+        <url-pattern>/checklist-salao/pdf</url-pattern>
+    </filter-mapping>
+    <filter-mapping>
+        <filter-name>AuthFilter</filter-name>
+        <url-pattern>/checklist-salao/encerrar</url-pattern>
+    </filter-mapping>
     <filter-mapping>
         <filter-name>AuthFilter</filter-name>
         <url-pattern>/checklist-portaria</url-pattern>
@@ -810,6 +831,41 @@
     <servlet-mapping>
         <servlet-name>ChecklistItemDeleteServlet</servlet-name>
         <url-pattern>/checklist-itens/excluir</url-pattern>
+    </servlet-mapping>
+
+    <servlet>
+        <servlet-name>ChecklistSalaoServlet</servlet-name>
+        <servlet-class>br.com.silsys.admsuporte.servlet.ChecklistSalaoServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>ChecklistSalaoServlet</servlet-name>
+        <url-pattern>/checklist-salao</url-pattern>
+    </servlet-mapping>
+
+    <servlet>
+        <servlet-name>ChecklistSalaoPdfServlet</servlet-name>
+        <servlet-class>br.com.silsys.admsuporte.servlet.ChecklistSalaoPdfServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>ChecklistSalaoPdfServlet</servlet-name>
+        <url-pattern>/checklist-salao/pdf</url-pattern>
+    </servlet-mapping>
+
+    <servlet>
+        <servlet-name>ChecklistSalaoFormServlet</servlet-name>
+        <servlet-class>br.com.silsys.admsuporte.servlet.ChecklistSalaoFormServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>ChecklistSalaoFormServlet</servlet-name>
+        <url-pattern>/checklist-salao/form</url-pattern>
+    </servlet-mapping>
+    <servlet-mapping>
+        <servlet-name>ChecklistSalaoFormServlet</servlet-name>
+        <url-pattern>/checklist-salao/excluir</url-pattern>
+    </servlet-mapping>
+    <servlet-mapping>
+        <servlet-name>ChecklistSalaoFormServlet</servlet-name>
+        <url-pattern>/checklist-salao/encerrar</url-pattern>
     </servlet-mapping>
 
     <servlet>

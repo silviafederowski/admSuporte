@@ -58,6 +58,9 @@ public class ChecklistItemFormServlet extends HttpServlet {
         String idParam = request.getParameter("id");
         String userTypeIdParam = request.getParameter("userTypeId");
         String descricao = request.getParameter("descricao");
+        // Tela: uma das existentes (select) ou, com "__nova__", a digitada em telaNova.
+        String telaOpcao = request.getParameter("telaOpcao");
+        String tela = "__nova__".equals(telaOpcao) ? request.getParameter("telaNova") : telaOpcao;
 
         Map<String, String> errors = new HashMap<>();
         UserType tipo = null;
@@ -71,6 +74,11 @@ public class ChecklistItemFormServlet extends HttpServlet {
         if (tipo == null) {
             errors.put("userTypeId", "Selecione o tipo de usuário.");
         }
+        if (ValidationUtil.isBlank(tela)) {
+            errors.put("tela", "Informe a tela.");
+        } else if (tela.trim().length() > 30) {
+            errors.put("tela", "A tela deve ter no máximo 30 caracteres.");
+        }
         if (ValidationUtil.isBlank(descricao)) {
             errors.put("descricao", "Informe a descrição.");
         }
@@ -81,6 +89,8 @@ public class ChecklistItemFormServlet extends HttpServlet {
             item.setUserTypeName(tipo.getName());
         }
         item.setDescricao(descricao);
+        item.setTela(tela);
+        item.setAtivo(request.getParameter("ativo") != null);
 
         boolean isEdit = idParam != null && !idParam.trim().isEmpty();
         if (isEdit) {
@@ -125,6 +135,12 @@ public class ChecklistItemFormServlet extends HttpServlet {
         } catch (SQLException e) {
             ErrorMessages.logErro(LOGGER, "checklist-itens", "Carregar tipos de usuário para formulário", e);
             request.setAttribute("userTypes", java.util.Collections.emptyList());
+        }
+        try {
+            request.setAttribute("telas", checklistItemDao.listTelas());
+        } catch (SQLException e) {
+            ErrorMessages.logErro(LOGGER, "checklist-itens", "Carregar telas para formulário", e);
+            request.setAttribute("telas", java.util.Collections.emptyList());
         }
         RequestDispatcher dispatcher = request.getRequestDispatcher("/WEB-INF/jsp/checklistItemForm.jsp");
         dispatcher.forward(request, response);

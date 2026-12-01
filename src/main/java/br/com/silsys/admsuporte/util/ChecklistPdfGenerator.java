@@ -82,7 +82,7 @@ public final class ChecklistPdfGenerator {
         float alturaLinha = maxLinhas * ENTRELINHA + 2 * PADDING + 4;
 
         // Cabecalho (repete em cada pagina): titulo, topo, e a linha de titulos das duas partes.
-        String titulo = "Checklist";
+        String titulo = "Checklist portaria";
         if (nomeCondominio != null && !nomeCondominio.trim().isEmpty()) {
             titulo += " - " + nomeCondominio.trim();
         }
@@ -203,7 +203,7 @@ public final class ChecklistPdfGenerator {
 
         rotulo(t, "Status");
         PdfPCell status = new PdfPCell(new Phrase(
-                "( ) Em andamento    ( ) Disponível p/ validação    ( ) Validada", TEXT_FONT));
+                "( ) Em andamento    ( ) Disponível p/ validação    ( ) Validado    ( ) Validado c/ divergência", TEXT_FONT));
         status.setColspan(5);
         status.setMinimumHeight(ALTURA_CAMPO);
         status.setVerticalAlignment(Element.ALIGN_MIDDLE);
